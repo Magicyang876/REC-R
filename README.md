@@ -6,7 +6,7 @@
 
 Windows 上的截图 / 录屏工具，用 Rust 写，FFmpeg 负责编码，并把能力以 **MCP server** 的形式暴露给 agent。
 
-- 截图：显示器 / 窗口 / 任意矩形 / 整个虚拟桌面
+- 截图：显示器 / 窗口 / 任意矩形 / 整个虚拟桌面（按热键那一刻冻结画面，所以右键菜单、提示框也抓得到）
 - 录屏：同上四种目标，H.264 MP4，自动挑选最快的编码器
 - 托盘 GUI：右键菜单 + 全局快捷键 + 拖拽选区浮层
 - MCP：stdio 或 Streamable HTTP，10 个工具，可直接接 Claude Code / Codex / Cursor 等
@@ -18,8 +18,8 @@ Windows 上的截图 / 录屏工具，用 Rust 写，FFmpeg 负责编码，并�
 
 ```powershell
 # 装到 %LOCALAPPDATA%\Programs\Rec-R，加 PATH 和开始菜单快捷方式
-.\rec-r-0.1.3-x86_64-pc-windows-gnu.exe install
-.\rec-r-0.1.3-x86_64-pc-windows-gnu.exe install --autostart --http   # 顺手开机自启 + 开 MCP HTTP
+.\rec-r-0.1.4-x86_64-pc-windows-gnu.exe install
+.\rec-r-0.1.4-x86_64-pc-windows-gnu.exe install --autostart --http   # 顺手开机自启 + 开 MCP HTTP
 ```
 
 也可以不安装：exe 放哪都行，双击进托盘，或 `rec-r shot` / `rec-r serve --stdio` 直接用。
