@@ -21,6 +21,27 @@ pub struct Bitmap {
 }
 
 impl Bitmap {
+    /// Copy out `rect` in bitmap-local pixels, clamped to the bitmap.
+    pub fn crop(&self, rect: Rect) -> Result<Bitmap> {
+        let x0 = rect.x.clamp(0, self.width);
+        let y0 = rect.y.clamp(0, self.height);
+        let x1 = rect.right().clamp(x0, self.width);
+        let y1 = rect.bottom().clamp(y0, self.height);
+        anyhow::ensure!(
+            x1 > x0 && y1 > y0,
+            "crop rect {rect} is outside {}x{}",
+            self.width,
+            self.height
+        );
+        let stride = self.width as usize * 4;
+        let row_bytes = (x1 - x0) as usize * 4;
+        let mut data = Vec::with_capacity(row_bytes * (y1 - y0) as usize);
+        for row in y0..y1 {
+            let start = row as usize * stride + x0 as usize * 4;
+            data.extend_from_slice(&self.data[start..start + row_bytes]);
+        }
+        Ok(Bitmap { width: x1 - x0, height: y1 - y0, data })
+    }
 }
 
 /// Grab `rect` (virtual-desktop physical pixels) from the desktop.
@@ -202,6 +223,27 @@ pub fn capture_window_print(hwnd: isize, rect: Rect) -> Result<Bitmap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crop_takes_the_right_pixels() {
+        // 3x2 bitmap, red channel = pixel index so a mixed-up crop is obvious.
+        let mut data = Vec::new();
+        for i in 0..6u8 {
+            data.extend_from_slice(&[i, 0, 0, 255]);
+        }
+        let bmp = Bitmap { width: 3, height: 2, data };
+
+        let c = bmp.crop(Rect::new(1, 0, 2, 2)).expect("crop");
+        assert_eq!((c.width, c.height), (2, 2));
+        let reds: Vec<u8> = c.data.chunks_exact(4).map(|p| p[0]).collect();
+        assert_eq!(reds, vec![1, 2, 4, 5]);
+
+        // Over-large rects clamp instead of panicking or reading out of bounds.
+        let c = bmp.crop(Rect::new(2, 1, 99, 99)).expect("clamped crop");
+        assert_eq!((c.width, c.height), (1, 1));
+        assert_eq!(c.data[0], 5);
+        assert!(bmp.crop(Rect::new(9, 9, 4, 4)).is_err());
+    }
 
     /// `capture_screen(rect)` must return exactly the pixels that the same rect
     /// occupies in a full-desktop capture - this is what makes region recording

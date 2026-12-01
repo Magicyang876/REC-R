@@ -166,8 +166,11 @@ impl Host {
 
     fn shot_region(&self) {
         // The overlay must run on this (UI) thread.
-        let rect = match overlay::select_region_blocking() {
-            Ok(Some(r)) => r,
+        // The pixels come back frozen with the pick: a popup (menu, tooltip) is
+        // usually gone once the overlay has been clicked, so re-grabbing after
+        // the fact would capture a screen the user never saw.
+        let (rect, bmp) = match overlay::select_region_frozen() {
+            Ok(Some(v)) => v,
             Ok(None) => return,
             Err(e) => {
                 self.notify("Screenshot", &first_line(&format!("{e:#}")), true);
@@ -175,15 +178,6 @@ impl Host {
             }
         };
         let spec = rect_spec(rect);
-        // Grab here, right after the overlay closes: the editor needs the pixels
-        // and a worker thread must not re-capture a screen that has moved on.
-        let bmp = match spec.resolve().and_then(|t| crate::screenshot::grab(&t)) {
-            Ok((bmp, _engine)) => bmp,
-            Err(e) => {
-                self.notify("Screenshot", &first_line(&format!("{e:#}")), true);
-                return;
-            }
-        };
         // Text boxes / mosaic happen on the UI thread (it owns the window).
         let copy = self.app.config().copy_on_shot;
         let edited = match annotate::edit(bmp, Some(rect), copy) {

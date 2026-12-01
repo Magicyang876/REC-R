@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_RBUTTONDOWN, WM_SETCURSOR, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
-use crate::capture::gdi;
+use crate::capture::{gdi, Bitmap};
 use crate::geometry::Rect;
 
 const CLASS_NAME: PCWSTR = w!("RecRRegionOverlay");
@@ -269,6 +269,20 @@ fn dim(data: &[u8]) -> Vec<u8> {
 
 /// Show the selection overlay over every monitor and wait for the result.
 pub fn select_region_blocking() -> Result<Option<Rect>> {
+    Ok(run_overlay()?.map(|(rect, _frozen)| rect))
+}
+
+/// Same, but also hands back the pixels of the chosen region as they looked when
+/// the overlay opened (the "frozen screen").
+///
+/// Anything captured after the overlay closes must come from here: popups
+/// (menus, tooltips, dropdowns) are gone by then, so a fresh grab would miss
+/// exactly what the user wanted to shoot.
+pub fn select_region_frozen() -> Result<Option<(Rect, Bitmap)>> {
+    run_overlay()
+}
+
+fn run_overlay() -> Result<Option<(Rect, Bitmap)>> {
     unsafe {
         let origin_x = GetSystemMetrics(SM_XVIRTUALSCREEN);
         let origin_y = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -355,7 +369,15 @@ pub fn select_region_blocking() -> Result<Option<Rect>> {
             let _ = DeleteDC(boxed.orig_dc);
             r
         };
-        Ok(result)
+        // `shot` covers the virtual desktop, so the pick is shifted into its
+        // local pixels before cropping the frozen frame.
+        match result {
+            Some(r) => {
+                let local = Rect::new(r.x - origin_x, r.y - origin_y, r.width, r.height);
+                Ok(Some((r, shot.crop(local)?)))
+            }
+            None => Ok(None),
+        }
     }
 }
 
