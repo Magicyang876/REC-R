@@ -1,8 +1,8 @@
 [package]
 name = "rec-r"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.92"
 description = "Screen capture & recording for Windows with an MCP server for agents"
 authors = ["rec-r"]
 
@@ -29,6 +29,9 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 chrono = "0.4"
 dirs = "6"
+rapidocr-core = { version = "0.3.1", default-features = false, features = ["model-download", "load-dynamic"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }
+image = { version = "0.25", default-features = false }
 
 # --- Windows ---
 windows = { version = "0.62", features = [

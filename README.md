@@ -9,20 +9,21 @@ Windows 上的截图 / 录屏工具，用 Rust 写，FFmpeg 负责编码，并�
 - 截图：显示器 / 窗口 / 任意矩形 / 整个虚拟桌面（按热键那一刻冻结画面，所以右键菜单、提示框也抓得到）
 - 录屏：同上四种目标，H.264 MP4，自动挑选最快的编码器
 - 托盘 GUI：右键菜单 + 全局快捷键 + 拖拽选区浮层
+- OCR：截图后识别中英文，自动复制到剪贴板（本地推理）
 - MCP：stdio 或 Streamable HTTP，10 个工具，可直接接 Claude Code / Codex / Cursor 等
 
 ## 下载
 
-不想自己编译就用 [Releases](https://github.com/Magicyang876/REC-R/releases/latest) 里的单文件 exe
-（Windows 10 1809+ / 11 x64，仍需本机有 `ffmpeg`）：
+不想自己编译就从 [Releases](https://github.com/Magicyang876/REC-R/releases/latest) 下载 ZIP 并解压
+（Windows 10 1809+ / 11 x64；录屏需要本机有 `ffmpeg`）。压缩包包含 `rec-r.exe` 和 OCR 运行库 `onnxruntime.dll`：
 
 ```powershell
-# 装到 %LOCALAPPDATA%\Programs\Rec-R，加 PATH 和开始菜单快捷方式
-.\rec-r-0.1.4-x86_64-pc-windows-gnu.exe install
-.\rec-r-0.1.4-x86_64-pc-windows-gnu.exe install --autostart --http   # 顺手开机自启 + 开 MCP HTTP
+# 在解压目录运行：安装 exe 和 OCR 运行库，加 PATH 和开始菜单快捷方式
+.\rec-r.exe install
+.\rec-r.exe install --autostart --http   # 顺手开机自启 + 开 MCP HTTP
 ```
 
-也可以不安装：exe 放哪都行，双击进托盘，或 `rec-r shot` / `rec-r serve --stdio` 直接用。
+也可以不安装：保留 exe 和 DLL 在同一目录，双击 exe 进托盘，或运行 `rec-r shot` / `rec-r serve --stdio`。
 
 ## 为什么捕获不走 `gdigrab`
 
@@ -59,6 +60,8 @@ Windows 上的截图 / 录屏工具，用 Rust 写，FFmpeg 负责编码，并�
 ```bash
 cargo build --release        # → target/release/rec-r.exe
 ```
+
+自行编译时，OCR 还需要从 [ONNX Runtime 1.24.1](https://github.com/microsoft/onnxruntime/releases/tag/v1.24.1) 的 Windows x64 包中取出 `onnxruntime.dll`，放在 exe 同目录；发布版 ZIP 已包含此文件。
 
 `.cargo/config.toml`（指定 linker）是机器相关的，所以**不进版本库**——仓库里只放
 `.cargo/config.toml.example`。新机器上二选一：
@@ -200,6 +203,7 @@ shell 本身（进程数 ≥ 2），所以保留终端、日志照常打在 stde
 - **贴图**（`Pin`，工具栏最左边）：把当前（已标注的）截图钉在屏幕上，窗口无边框、置顶，
   位置就是原来截图的位置。左键拖动可移动，右键或 `Esc` 关闭。贴图窗口在标注窗口关闭后仍独立存在，
   直到你自己关掉它。
+- **OCR**：点击工具栏 `OCR` 识别当前截图（含标注），成功后自动复制文字；失败时保留截图并提示错误。使用本地 RapidOCR 中英文模型，首次使用需联网下载模型至 `%LOCALAPPDATA%\Rec-R\ocr-models`，之后离线识别。短横向文本会在检测失败时尝试单行识别；同一行的文字框按位置合并。表格、多栏和旋转文字的布局可能不准确。
 - **马赛克**（默认工具）：拖一个矩形，里面按 16px 方块取平均色填充。工具栏 `Block` 在 8 / 16 / 28 之间切换，
   块越大越糊。拖动过程中有虚线预览框。
 - **方框**（`Box` 工具或按 `B`）：拖一个矩形，沿边画一圈 3px 的当前颜色边框（不填充），
@@ -423,7 +427,7 @@ select_region() → 人拖完框 → region="x,y,w,h" 交给后续截图/录制
 | `tray_no_console_test.py` | 以 `CREATE_NEW_CONSOLE`（等价双击）启动：控制台被隐藏释放、托盘在跑、日志写进 `rec-r.log` |
 | `shot_clipboard_annotate_test.py` | 托盘选区截图 → 标注窗口画马赛克 + 文字 → `Copy & Save`：剪贴板里是 CF_DIB 且尺寸等于选区、块内像素一致、文字像素存在、PNG 落盘合法 |
 | `esc_cancel_recording_test.py` | 选区浮层里 `Esc` 关掉且不弹标注窗口；托盘开始录制后真按一下 `Esc`，录制停止且文件被删除 |
-| `annotate_box_test.py` | 标注窗口有 9 个按钮；`Box` 拖出的方框在剪贴板位图里有橙色边框；输入框里 `Enter` 关闭并落字、`Esc` 关闭且不落字 |
+| `annotate_box_test.py` | 标注窗口有 10 个按钮；`Box` 拖出的方框在剪贴板位图里有橙色边框；输入框里 `Enter` 关闭并落字、`Esc` 关闭且不落字 |
 | `tray_open_test.py` | 托盘「打开输出目录」弹出 `CabinetWClass` 窗口且标题是输出目录；「配置文件」弹出 `config.json - Notepad` |
 | `odd_region_test.py` | 手拖 401x302 的奇数选区 → 落地视频必须是 400x302 且能解码 |
 | `app_shot.py` / `app_record.py` | 直接调运行中托盘 app 的 MCP，截图 / 录一段并打印服务端口径的 target、engine、尺寸 |

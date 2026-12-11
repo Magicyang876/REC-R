@@ -15,6 +15,7 @@ mod icon;
 mod install;
 mod locate;
 mod mcp;
+mod ocr;
 mod recording;
 mod restart;
 mod screenshot;

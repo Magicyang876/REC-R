@@ -65,6 +65,7 @@ const BTN_CANCEL: u32 = 6106;
 const BTN_COLOR: u32 = 6107;
 const BTN_BOX: u32 = 6108;
 const BTN_PIN: u32 = 6109;
+const BTN_OCR: u32 = 6110;
 
 /// `WM_MOUSELEAVE`; only exported from `Win32::UI::Controls`, not worth a feature.
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -183,6 +184,7 @@ impl Canvas {
 pub enum EditResult {
     Save(Bitmap),
     Copied,
+    CopiedText,
 }
 
 struct Editor {
@@ -586,6 +588,24 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     } else {
                         let _ = DestroyWindow(hwnd);
                         return LRESULT(0);
+                    }
+                }
+                BTN_OCR => {
+                    let bmp = st.canvas.snapshot();
+                    // OCR performs blocking model loading and inference on a worker thread.
+                    let result = std::thread::spawn(move || crate::ocr::recognize(bmp))
+                        .join().unwrap_or_else(|_| Err(anyhow::anyhow!("OCR worker failed")))
+                        .and_then(|text| crate::clipboard::set_text(&text));
+                    match result {
+                        Ok(()) => {
+                            st.result = Some(EditResult::CopiedText);
+                            let _ = DestroyWindow(hwnd);
+                            return LRESULT(0);
+                        }
+                        Err(e) => {
+                            let message = wide(&format!("OCR failed: {e:#}"));
+                            let _ = MessageBoxW(Some(hwnd), PCWSTR(message.as_ptr()), w!("Rec-R"), MB_OK | MB_ICONERROR);
+                        }
                     }
                 }
                 BTN_UNDO => {
@@ -1119,6 +1139,7 @@ pub fn edit(bmp: Bitmap, origin: Option<Rect>, copy: bool) -> Result<Option<Edit
             match &boxed.result {
                 Some(EditResult::Save(b)) => format!("save requested for {}x{}", b.width, b.height),
                 Some(EditResult::Copied) => "copied".to_string(),
+                Some(EditResult::CopiedText) => "OCR text copied".to_string(),
                 None => "cancelled".to_string(),
             }
         );
@@ -1155,6 +1176,7 @@ fn toolbar_items(block: i32, copy: bool) -> Vec<(u32, String, Vec<String>)> {
     };
     vec![
         (BTN_PIN, "Pin".to_string(), vec!["Pin".to_string()]),
+        (BTN_OCR, "OCR".to_string(), vec!["OCR".to_string()]),
         (BTN_TEXT, "Text".to_string(), vec!["Text".to_string()]),
         (BTN_MOSAIC, "Mosaic".to_string(), vec!["Mosaic".to_string()]),
         (BTN_BOX, "Box".to_string(), vec!["Box".to_string()]),
@@ -1208,6 +1230,32 @@ mod placement_tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires OCR models and ONNX Runtime"]
+    fn ocr_reads_rendered_text() {
+        let mut canvas = Canvas::new(400, 100).unwrap();
+        unsafe {
+            let brush = CreateSolidBrush(COLORREF(0x00FFFFFF));
+            FillRect(canvas.dc, &RECT { left: 0, top: 0, right: 400, bottom: 100 }, brush);
+            let _ = DeleteObject(brush.into());
+            let font = CreateFontW(-48, 0, 0, 0, FW_BOLD.0 as i32, 0, 0, 0, DEFAULT_CHARSET,
+                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FF_DONTCARE.0 as u32, w!("Arial"));
+            let old = SelectObject(canvas.dc, font.into());
+            SetBkMode(canvas.dc, TRANSPARENT);
+            SetTextColor(canvas.dc, COLORREF(0));
+            let mut rect = RECT { left: 5, top: 5, right: 400, bottom: 100 };
+            let mut text: Vec<u16> = "HELLO 123".encode_utf16().collect();
+            DrawTextW(canvas.dc, &mut text, &mut rect, DT_LEFT | DT_SINGLELINE);
+            SelectObject(canvas.dc, old);
+            let _ = DeleteObject(font.into());
+        }
+        unsafe { let _ = windows::Win32::Graphics::Gdi::GdiFlush(); }
+        let bmp = canvas.snapshot();
+        unsafe { canvas.destroy(); }
+        let text = std::thread::spawn(move || crate::ocr::recognize(bmp)).join().unwrap().unwrap();
+        assert!(text.contains("HELLO") && text.contains("123"), "{text}");
+    }
+
+    #[test]
     fn screenshot_shortcuts_require_control() {
         assert_eq!(editor_key(0x43, true), Some(EditorKey::Copy));
         assert_eq!(editor_key(0x43, false), None);
@@ -1224,7 +1272,8 @@ mod placement_tests {
     fn pin_button_sits_before_text() {
         let items = toolbar_items(16, false);
         assert_eq!(items[0].0, BTN_PIN);
-        assert_eq!(items[1].0, BTN_TEXT);
+        assert_eq!(items[1].0, BTN_OCR);
+        assert_eq!(items[2].0, BTN_TEXT);
     }
 
     #[test]

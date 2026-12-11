@@ -90,6 +90,13 @@ pub fn install(
         true
     };
 
+    let runtime = source.parent().context("locating application directory")?.join("onnxruntime.dll");
+    let target_runtime = dir.join("onnxruntime.dll");
+    if runtime.is_file() && !same_file(&runtime, &target_runtime) {
+        std::fs::copy(&runtime, &target_runtime)
+            .with_context(|| format!("cannot copy OCR runtime to {}", target_runtime.display()))?;
+    }
+
     let path_updated = if with_path { add_to_path(&dir)? } else { false };
     let path_value = read_user_path().map(|(v, _)| v).unwrap_or_default();
 

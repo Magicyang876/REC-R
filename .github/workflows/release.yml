@@ -67,17 +67,23 @@ jobs:
 
       - name: Package
         id: package
-        shell: bash
+        shell: pwsh
         run: |
-          tag="${{ github.event.inputs.tag || github.ref_name }}"
-          version="${tag#v}"
-          name="rec-r-${version}-x86_64-pc-windows-gnu"
-          mkdir -p dist
-          cp target/x86_64-pc-windows-gnu/release/rec-r.exe "dist/${name}.exe"
-          (cd dist && sha256sum "${name}.exe" > "${name}.exe.sha256")
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "name=${name}" >> "$GITHUB_OUTPUT"
-          ls -l dist
+          $tag = '${{ github.event.inputs.tag || github.ref_name }}'
+          $version = $tag.TrimStart('v')
+          $name = "rec-r-$version-x86_64-pc-windows-gnu"
+          New-Item -ItemType Directory -Force dist, package | Out-Null
+          Copy-Item target/x86_64-pc-windows-gnu/release/rec-r.exe package/rec-r.exe
+          Invoke-WebRequest 'https://github.com/microsoft/onnxruntime/releases/download/v1.24.1/onnxruntime-win-x64-1.24.1.zip' -OutFile runtime.zip
+          Expand-Archive runtime.zip runtime
+          $dll = 'runtime/onnxruntime-win-x64-1.24.1/lib/onnxruntime.dll'
+          if ((Get-FileHash $dll -Algorithm SHA256).Hash -ne '8A1AAD8D59D02A5337D4E3F5BBD1158C3F7BF84FE3B3F0052F957DD3E75A91CB') { throw 'Unexpected ONNX Runtime DLL hash' }
+          Copy-Item $dll package/onnxruntime.dll
+          Compress-Archive -Path package/* -DestinationPath "dist/$name.zip"
+          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$pwd/dist/$name.zip.sha256", "$hash  $name.zip`n")
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "name=$name" >> $env:GITHUB_OUTPUT
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -90,5 +96,5 @@ jobs:
           fail_on_unmatched_files: true
           overwrite_files: true
           files: |
-            dist/${{ steps.package.outputs.name }}.exe
-            dist/${{ steps.package.outputs.name }}.exe.sha256
+            dist/${{ steps.package.outputs.name }}.zip
+            dist/${{ steps.package.outputs.name }}.zip.sha256

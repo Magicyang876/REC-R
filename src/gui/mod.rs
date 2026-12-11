@@ -182,6 +182,10 @@ impl Host {
         let copy = self.app.config().copy_on_shot;
         let edited = match annotate::edit(bmp, Some(rect), copy) {
             Ok(Some(annotate::EditResult::Save(b))) => b,
+            Ok(Some(annotate::EditResult::CopiedText)) => {
+                self.notify("OCR", "text copied to clipboard", false);
+                return;
+            }
             Ok(Some(annotate::EditResult::Copied)) => {
                 self.notify("Screenshot", "copied to clipboard", false);
                 return;
